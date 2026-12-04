@@ -2,8 +2,9 @@ name: Schedule Run
 
 on:
   schedule:
-    # GitHub cron uses UTC. 22:05 UTC = 06:05 Asia/Taipei; the bot waits until noon.
-    - cron: '5 22 * * *'
+    # GitHub cron uses UTC. 03:55 UTC = 11:55 Asia/Taipei; start near registration time
+    # so delayed scheduled runs do not spend hours waiting into the six-hour job limit.
+    - cron: '55 3 * * *'
   workflow_dispatch: # 保留手動觸發按鈕方便隨時測試
 
 jobs:
