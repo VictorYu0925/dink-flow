@@ -2,10 +2,19 @@ name: Schedule Run
 
 on:
   schedule:
-    # 22:35 UTC = 06:35 Asia/Taipei the following day. The bot waits until noon.
-    # Allow for scheduling delays while leaving 35 minutes before the six-hour job limit.
+    # 21:45 and 22:35 UTC = 05:45 and 06:35 Asia/Taipei the following day.
+    # The early run may time out before noon. The other run can then take over.
+    - cron: '45 21 * * *'
     - cron: '35 22 * * *'
   workflow_dispatch: # 保留手動觸發按鈕方便隨時測試
+
+concurrency:
+  group: dinkup-registration-schedule
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   scheduled-job:
@@ -13,25 +22,56 @@ jobs:
     timeout-minutes: 360
 
     steps:
+      - name: Check for a completed registration run today
+        id: schedule_guard
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          today=$(TZ=Asia/Taipei date +%F)
+          day_start=$(date -u -d "$today 00:00 +0800" +%FT%TZ)
+          # Include runs created the previous day that might have started late.
+          since=$(date -u -d "$(date -u -d "$day_start" +%F) 00:00" +%FT%TZ)
+          runs=$(gh api --method GET --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/schedule-run.yml/runs" \
+            -f "branch=$GITHUB_REF_NAME" -f event=schedule -f status=success \
+            -f "created=>=$since" --jq '.workflow_runs[].id')
+          for run_id in $runs; do
+            completed_at=$(gh api --paginate \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
+              --jq '.jobs[].steps[] | select(.name == "Run DinkUp Bot Schedule" and .conclusion == "success") | .completed_at')
+            if [[ "$completed_at" > "$day_start" || "$completed_at" == "$day_start" ]]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "Scheduled registration already completed today (run $run_id)."
+              exit 0
+            fi
+          done
+
       - name: Checkout repo
+        if: steps.schedule_guard.outputs.skip != 'true'
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: steps.schedule_guard.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Install Dependencies
+        if: steps.schedule_guard.outputs.skip != 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install pipenv
           python -m pipenv install requests playwright
 
       - name: Install Playwright Browsers
+        if: steps.schedule_guard.outputs.skip != 'true'
         run: |
           python -m pipenv run playwright install --with-deps chromium
 
       - name: Run DinkUp Bot Schedule
+        if: steps.schedule_guard.outputs.skip != 'true'
         env:
           AUTH_JSON_CONTENT: ${{ secrets.AUTH_JSON_CONTENT }}
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
