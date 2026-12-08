@@ -2,9 +2,9 @@ name: Schedule Run
 
 on:
   schedule:
-    # 21:45 and 22:35 UTC = 05:45 and 06:35 Asia/Taipei the following day.
-    # The early run may time out before noon. The other run can then take over.
-    - cron: '45 21 * * *'
+    # 18:45 and 22:35 UTC = 02:45 and 06:35 Asia/Taipei the following day.
+    # An early run that starts on time hits the six-hour limit at 08:45 Taipei time.
+    - cron: '45 18 * * *'
     - cron: '35 22 * * *'
   workflow_dispatch: # 保留手動觸發按鈕方便隨時測試
 
